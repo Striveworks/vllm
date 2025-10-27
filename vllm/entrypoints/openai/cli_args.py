@@ -29,7 +29,7 @@ from vllm.entrypoints.constants import (
 from vllm.entrypoints.openai.serving_models import LoRAModulePath
 from vllm.entrypoints.openai.tool_parsers import ToolParserManager
 from vllm.logger import init_logger
-from vllm.utils.argparse_utils import FlexibleArgumentParser
+from vllm.utils import FlexibleArgumentParser
 
 logger = init_logger(__name__)
 
@@ -75,7 +75,7 @@ class FrontendArgs:
 
     host: str | None = None
     """Host name."""
-    port: int = 8000
+    port: int = 8080
     """Port number."""
     uds: str | None = None
     """Unix domain socket path. If set, host and port arguments are ignored."""

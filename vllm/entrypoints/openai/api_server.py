@@ -26,6 +26,7 @@ import pydantic
 import regex as re
 import uvloop
 from fastapi import APIRouter, Depends, FastAPI, Form, HTTPException, Query, Request
+from fastapi.responses import JSONResponse
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response, StreamingResponse
@@ -108,10 +109,9 @@ from vllm.entrypoints.utils import (
 from vllm.logger import init_logger
 from vllm.reasoning import ReasoningParserManager
 from vllm.usage.usage_lib import UsageContext
-from vllm.utils import Device
-from vllm.utils.argparse_utils import FlexibleArgumentParser
+from vllm.utils import Device, FlexibleArgumentParser, set_ulimit
 from vllm.utils.network_utils import is_valid_ipv6_address
-from vllm.utils.system_utils import decorate_logs, set_ulimit
+from vllm.utils.system_utils import decorate_logs
 from vllm.v1.engine.exceptions import EngineDeadError
 from vllm.v1.metrics.prometheus import get_prometheus_registry
 from vllm.version import __version__ as VLLM_VERSION
@@ -126,6 +126,7 @@ _running_tasks: set[asyncio.Task] = set()
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    global _engine_ready
     try:
         if app.state.log_stats:
             engine_client: EngineClient = app.state.engine_client
@@ -145,12 +146,19 @@ async def lifespan(app: FastAPI):
         # Reduces pause times of oldest generation collections.
         gc.collect()
         gc.freeze()
+
+        # Mark engine as ready - initialization is complete
+        _engine_ready = True
+        logger.info("vLLM engine is ready to serve requests")
+
         try:
             yield
         finally:
             if task is not None:
                 task.cancel()
     finally:
+        # Mark as not ready during shutdown
+        _engine_ready = False
         # Ensure app state including engine ref is gc'd
         del app.state
 
@@ -280,6 +288,7 @@ def mount_metrics(app: FastAPI):
             "/health",
             "/load",
             "/ping",
+            "/ready",
             "/version",
             "/server_info",
         ],
@@ -385,6 +394,22 @@ async def get_server_load_metrics(request: Request):
 async def ping(raw_request: Request) -> Response:
     """Ping check. Endpoint required for SageMaker"""
     return await health(raw_request)
+
+
+@router.get("/v2/models/{model}/ready", response_class=JSONResponse)
+async def ready(model: str, raw_request: Request) -> Response:
+    """Readiness check. Identical to the kserve path."""
+    global _engine_ready
+    model_handler = models(raw_request)
+    model_exists = model in [p.name for p in model_handler.base_model_paths]
+    if not model_exists:
+        return JSONResponse(status_code=404, content={"Model not found"})
+    if _engine_ready:
+        content = {"name": model, "ready": True}
+        return JSONResponse(status_code=200, content=content)
+    else:
+        content = {"name": model, "ready": False}
+        return JSONResponse(status_code=503, content=content)
 
 
 @router.post(
@@ -1350,6 +1375,9 @@ class XRequestIdMiddleware:
 
 # Global variable to track scaling state
 _scaling_elastic_ep = False
+
+# Global variable to track engine readiness
+_engine_ready = False
 
 
 class ScalingMiddleware:
