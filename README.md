@@ -15,6 +15,8 @@ docker build . --target vllm-openai -tag striveworks/vllm-rocky:slim --file dock
 
 The `slim` version removes support for Blackwell and removes some precompiled kernels, to produce a smaller final image. Both are pretty large, however.
 
+**Warning**: these take a very long time to build (~20h for the big one). The slim verion builds faster though. I would recommend building using an OpenStack instance with at least 300Gb of disk.
+
 To test this image for inference, start it via:
 
 ```bash
