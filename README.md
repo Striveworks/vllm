@@ -1,3 +1,45 @@
+# Fork of vLLM for CVE fixes
+
+This is a fork of vLLM that serves to document how we built the images:
+
+```
+*******4782.dkr.ecr.us-east-1.amazonaws.com/library/vllm-rocky:0.11.0.slim.dev
+*******4782.dkr.ecr.us-east-1.amazonaws.com/library/vllm-rocky:0.11.0.big.dev
+```
+
+These images are based on `rocky` instead of `ubuntu`. They also add a `/ready` endpoint to the OpenAI API server, to be compatible with Chariot queue proxies. To build our versions, use the `docker/Dockerfile.rocky` or `docker/Dockerfile.rocky.slim` dockerfiles.
+
+```bash
+docker build . --target vllm-openai -tag striveworks/vllm-rocky:slim --file docker/Dockerfile.rocky.slim
+```
+
+The `slim` version removes support for Blackwell and removes some precompiled kernels, to produce a smaller final image. Both are pretty large, however.
+
+To test this image for inference, start it via:
+
+```bash
+docker run -p 8080:8080 --gpus all -it -v /root/models/:/mnt/models striveworks/vllm-rocky:slim --model_name gpt --max-model-len 80000  --enable-auto-tool-choice --tool-call-parser openai --model /mnt/models/gpt-oss-20b --served-model-name gpt
+```
+
+where `/root/models/gpt-oss-20b` is a local path to your LLM (in this case, `gpt-oss-20b`). The arguments after the image name are all directly piped into the vLLM engine. See the [vLLM docs](https://docs.vllm.ai/en/stable/configuration/engine_args.html#modelconfig) for details on those.
+
+Once you have that running, you can test inference via cURL:
+
+```bash
+curl -v http://0.0.0.0:8080/v1/chat/completions -H "Content-Type: application/json" -d '{
+  "model": "'gpt'",
+  "messages": [
+    {"role": "system", "content": "You are a helpful assistant that speaks like Shakespeare."},
+    {"role": "user", "content": "Write a poem about colors"}
+  ],
+  "max_tokens": 10000,
+  "stream": false, "reasoning_effort": "low"
+}'
+```
+
+The `reasoning_effort` is not available for all models.
+
+
 <!-- markdownlint-disable MD001 MD041 -->
 <p align="center">
   <picture>
